@@ -89,9 +89,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if let symbol = NSImage(systemSymbolName: "snowflake", accessibilityDescription: "MacSanta") {
                 symbol.isTemplate = true
                 button.image = symbol
-                button.imagePosition = .imageLeading
             }
-            button.title = " 🎅"
             button.action = #selector(togglePopover(_:))
             button.target = self
         }
@@ -99,7 +97,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         popover.behavior = .transient
         popover.animates = true
-        popover.appearance = NSAppearance(named: .darkAqua)
+        popover.appearance = NSAppearance(named: .aqua)
         let hostingController = NSHostingController(rootView: MenuBarControlView(settings: settings))
         hostingController.sizingOptions = .preferredContentSize
         popover.contentViewController = hostingController

@@ -222,6 +222,24 @@ struct SnowmanDecorations: Equatable {
     }
 }
 
+enum SnowmanPropItem: Hashable {
+    case hat(SnowmanHatStyle)
+    case scarf(SnowmanScarfStyle)
+    case nose(SnowmanNoseStyle)
+    case face(SnowmanFaceStyle)
+    case arms(SnowmanArmStyle)
+
+    var title: String {
+        switch self {
+        case .hat(let s): return s.title
+        case .scarf(let s): return s.title
+        case .nose(let s): return s.title
+        case .face(let s): return s.title
+        case .arms(let s): return s.title
+        }
+    }
+}
+
 struct Snowman: Identifiable {
     let id: UUID
     var x: CGFloat

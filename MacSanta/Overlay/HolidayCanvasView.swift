@@ -62,6 +62,7 @@ final class HolidayCanvasView: NSView {
         }
         drawSnowflakes(in: ctx)
         drawPuffs(in: ctx)
+        drawDraggedPropIfNeeded(in: ctx)
     }
 
     // MARK: - 1. Сугробы на Dock и внизу экрана
@@ -217,10 +218,10 @@ final class HolidayCanvasView: NSView {
         let snowY = engine.surfaceY(atX: centerX)
         let floatOffset = sin(engine.timeElapsed * 2.4) * 3.5
 
-        let text = "⛄ Зажми снег над Dock и покатай мышкой, чтобы слепить снеговика!"
+        let text = "Зажми снег над Dock и покатай ком, чтобы слепить снеговика"
         let attrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 12.5, weight: .semibold),
-            .foregroundColor: NSColor.white
+            .font: NSFont.systemFont(ofSize: 12.0, weight: .bold),
+            .foregroundColor: HolidayPalette.inkNS
         ]
         let nsText = text as NSString
         let textSize = nsText.size(withAttributes: attrs)
@@ -232,15 +233,19 @@ final class HolidayCanvasView: NSView {
         )
 
         ctx.saveGState()
-        let pillPath = CGPath(roundedRect: pillRect, cornerWidth: 13, cornerHeight: 13, transform: nil)
-        ctx.setShadow(offset: CGSize(width: 0, height: -2), blur: 10, color: NSColor.black.withAlphaComponent(0.28).cgColor)
+        let shadowRect = pillRect.offsetBy(dx: 0, dy: -2.5)
+        ctx.addPath(CGPath(roundedRect: shadowRect, cornerWidth: 11, cornerHeight: 11, transform: nil))
+        ctx.setFillColor(HolidayPalette.inkNS.withAlphaComponent(0.28).cgColor)
+        ctx.fillPath()
+
+        let pillPath = CGPath(roundedRect: pillRect, cornerWidth: 11, cornerHeight: 11, transform: nil)
         ctx.addPath(pillPath)
-        ctx.setFillColor(NSColor(calibratedRed: 0.11, green: 0.18, blue: 0.30, alpha: 0.84).cgColor)
+        ctx.setFillColor(HolidayPalette.paperNS.cgColor)
         ctx.fillPath()
 
         ctx.addPath(pillPath)
-        ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.35).cgColor)
-        ctx.setLineWidth(1)
+        ctx.setStrokeColor(HolidayPalette.inkNS.cgColor)
+        ctx.setLineWidth(2.0)
         ctx.strokePath()
         ctx.restoreGState()
 
@@ -325,29 +330,29 @@ final class HolidayCanvasView: NSView {
         ctx.restoreGState()
     }
 
-    // MARK: - 3. Снеговики в сказочном объёмном стиле
+    // MARK: - 3. Снеговики в живом 2D-мультяшном стиле (единый стиль с 2D-иконкой Санты)
 
     private func drawSnowmen(in ctx: CGContext) {
         for snowman in engine.snowmen {
             let isSelected = (snowman.id == engine.selectedSnowmanID)
-            drawSingleSnowman(snowman, isSelected: isSelected, in: ctx)
+            let isDropTarget = (snowman.id == engine.dropTargetSnowmanID)
+            drawSingleSnowman(snowman, isSelected: isSelected, isDropTarget: isDropTarget, in: ctx)
         }
     }
 
-    private func drawSingleSnowman(_ snowman: Snowman, isSelected: Bool, in ctx: CGContext) {
+    private func drawSingleSnowman(_ snowman: Snowman, isSelected: Bool, isDropTarget: Bool, in ctx: CGContext) {
         let tiers = snowman.tierCenters()
         guard tiers.count >= 2 else { return }
 
         ctx.saveGState()
 
-        // Плавная пружинка при сборке/смене декора + лёгкое живое покачивание и дыхание
-        let scale = 0.84 + 0.16 * snowman.popAnimation
-        let gentleTilt = sin(snowman.swayPhase) * 0.022
-        let breathScaleY = 1.0 + sin(snowman.swayPhase * 1.5) * 0.012
-        let breathScaleX = 1.0 - sin(snowman.swayPhase * 1.5) * 0.008
+        // Живая мультяшная пружинка при смене вещи или наведении при перетаскивании
+        let dropBoost: CGFloat = isDropTarget ? 1.07 : 1.0
+        let scale = (0.86 + 0.14 * snowman.popAnimation) * dropBoost
+        let gentleTilt = sin(snowman.swayPhase) * 0.025
 
         ctx.translateBy(x: snowman.x, y: snowman.baseY)
-        ctx.scaleBy(x: scale * breathScaleX, y: scale * breathScaleY)
+        ctx.scaleBy(x: scale, y: scale)
         ctx.rotate(by: gentleTilt)
         ctx.translateBy(x: -snowman.x, y: -snowman.baseY)
 
@@ -356,830 +361,718 @@ final class HolidayCanvasView: NSView {
         let headTierIndex = tiers.count - 1
         let bodyTier = tiers[bodyTierIndex]
         let headTier = tiers[headTierIndex]
+        let ink = HolidayPalette.inkNS.cgColor
+        let inkW: CGFloat = 2.4
 
-        // 1. Мягкая тень-посадка в сугробе
-        ctx.saveGState()
+        ctx.setLineJoin(.round)
+        ctx.setLineCap(.round)
+
+        // 1. Плоская 2D-тень посадки в сугроб (без размытого неона!)
         let shadowRect = CGRect(
-            x: snowman.x - bottomTier.radius * 1.15,
+            x: snowman.x - bottomTier.radius * 1.12,
             y: snowman.baseY - 4,
-            width: bottomTier.radius * 2.30,
-            height: max(10, bottomTier.radius * 0.42)
+            width: bottomTier.radius * 2.24,
+            height: max(9, bottomTier.radius * 0.36)
         )
-        ctx.setFillColor(NSColor(calibratedRed: 0.48, green: 0.64, blue: 0.84, alpha: 0.36).cgColor)
+        ctx.setFillColor(HolidayPalette.snowShadowNS.cgColor)
         ctx.fillEllipse(in: shadowRect)
-        ctx.restoreGState()
 
-        // Мягкое золотистое сияние-ореол вокруг выбранного снеговика
-        if isSelected {
+        // Аккуратная 2D-пунктирная отметка при выборе или наведении вещи для перетаскивания
+        if isDropTarget || isSelected {
             ctx.saveGState()
-            let haloRect = CGRect(
-                x: snowman.x - bottomTier.radius * 1.32,
-                y: snowman.baseY - 5,
-                width: bottomTier.radius * 2.64,
-                height: max(12, bottomTier.radius * 0.52)
-            )
-            ctx.setShadow(offset: .zero, blur: 10, color: NSColor(calibratedRed: 1.0, green: 0.82, blue: 0.32, alpha: 0.85).cgColor)
-            ctx.setStrokeColor(NSColor(calibratedRed: 1.0, green: 0.88, blue: 0.45, alpha: 0.92).cgColor)
-            ctx.setLineWidth(2.2)
-            ctx.strokeEllipse(in: haloRect)
+            let frameRect = snowman.boundingRect.insetBy(dx: -4, dy: -2)
+            let stampPath = CGPath(roundedRect: frameRect, cornerWidth: 16, cornerHeight: 16, transform: nil)
+            ctx.addPath(stampPath)
+            ctx.setStrokeColor(isDropTarget ? HolidayPalette.greenNS.cgColor : HolidayPalette.inkNS.withAlphaComponent(0.42).cgColor)
+            ctx.setLineWidth(isDropTarget ? 2.6 : 1.6)
+            ctx.setLineDash(phase: 0, lengths: [6, 5])
+            ctx.strokePath()
             ctx.restoreGState()
         }
 
-        // 2. Руки позади туловища (веточки / варежки / метла)
+        // 2. Руки позади туловища
         if snowman.decorations.arms != .garland {
-            drawSnowmanArms(
+            draw2DCartoonArms(
                 snowman.decorations.arms,
                 bodyCenter: bodyTier.center,
                 bodyRadius: bodyTier.radius,
                 time: snowman.swayPhase,
+                ink: ink,
+                inkW: inkW,
                 in: ctx
             )
         }
 
-        // 3. Ярусы туловища — слегка приплюснутые пухлые снежные формы с мягкой стыковой тенью
+        // 3. Ярусы снежного туловища — чёткий 2D-контур и плоский cel-shading!
         for (idx, tier) in tiers.enumerated() {
             let isHead = (idx == headTierIndex)
-            drawStorybookSnowBodyBall(
+            draw2DCartoonSnowBall(
                 in: ctx,
                 center: tier.center,
                 radius: tier.radius,
-                isHead: isHead
+                isHead: isHead,
+                ink: ink,
+                inkW: inkW
             )
-            // Мягкая тень под следующим верхним шаром
-            if idx < tiers.count - 1 {
-                let nextTier = tiers[idx + 1]
-                ctx.saveGState()
-                let contactY = tier.center.y + tier.radius * 0.72
-                let contactW = nextTier.radius * 1.38
-                let contactH = max(5, nextTier.radius * 0.34)
-                ctx.setFillColor(NSColor(calibratedRed: 0.56, green: 0.72, blue: 0.90, alpha: 0.30).cgColor)
-                ctx.fillEllipse(in: CGRect(x: tier.center.x - contactW * 0.5, y: contactY - contactH * 0.5, width: contactW, height: contactH))
-                ctx.restoreGState()
-            }
         }
 
-        // 4. Пуговки-угольки на животе с объёмным бликом
-        drawCoalButtons(on: tiers, headIndex: headTierIndex, in: ctx)
+        // 4. Пуговки-угольки на животе
+        draw2DCoalButtons(on: tiers, headIndex: headTierIndex, ink: ink, in: ctx)
 
-        // 5. Если выбрана гирлянда — рисуем руки + светящуюся гирлянду спереди поверх животика!
+        // 5. Гирлянда рисуется спереди поверх животика
         if snowman.decorations.arms == .garland {
-            drawSnowmanArms(
+            draw2DCartoonArms(
                 .garland,
                 bodyCenter: bodyTier.center,
                 bodyRadius: bodyTier.radius,
                 time: snowman.swayPhase,
+                ink: ink,
+                inkW: inkW,
                 in: ctx
             )
         }
 
-        // 6. Уютный вязаный шарф с узлом и бахромой
-        drawSnowmanScarf(
+        // 6. 2D-шарф с чётким контуром, узлом и бахромой
+        draw2DCartoonScarf(
             snowman.decorations.scarf,
-            neckPoint: CGPoint(x: headTier.center.x, y: headTier.center.y - headTier.radius * 0.76),
+            neckPoint: CGPoint(x: headTier.center.x, y: headTier.center.y - headTier.radius * 0.78),
             headRadius: headTier.radius,
             sway: snowman.swayPhase,
+            ink: ink,
+            inkW: inkW,
             in: ctx
         )
 
-        // 7. Живое лицо с румяными щёчками и морганием
-        let blinkCycle = (engine.timeElapsed + snowman.blinkOffset).truncatingRemainder(dividingBy: 4.2)
-        let isBlinking = blinkCycle > 4.02
-        drawSnowmanFace(
+        // 7. Живое мультяшное 2D-лицо (без мыльного румянца)
+        let blinkCycle = (engine.timeElapsed + snowman.blinkOffset).truncatingRemainder(dividingBy: 4.5)
+        let isBlinking = blinkCycle > 4.32
+        draw2DCartoonFace(
             face: snowman.decorations.face,
             nose: snowman.decorations.nose,
             headCenter: headTier.center,
             headRadius: headTier.radius,
             isBlinking: isBlinking,
+            ink: ink,
+            inkW: inkW,
             in: ctx
         )
 
-        // 8. Детализированный головной убор
-        drawSnowmanHat(
+        // 8. 2D-шапка с чётким контуром
+        draw2DCartoonHat(
             snowman.decorations.hat,
             headCenter: headTier.center,
             headRadius: headTier.radius,
             sway: snowman.swayPhase,
+            ink: ink,
+            inkW: inkW,
             in: ctx
         )
 
         ctx.restoreGState()
     }
 
-    private func drawStorybookSnowBodyBall(in ctx: CGContext, center: CGPoint, radius: CGFloat, isHead: Bool) {
+    private func draw2DCartoonSnowBall(in ctx: CGContext, center: CGPoint, radius: CGFloat, isHead: Bool, ink: CGColor, inkW: CGFloat) {
         ctx.saveGState()
-        // Слегка пухлая сказочная форма (шире, чем выше, особенно у нижних комьев)
-        let rx = isHead ? radius * 1.03 : radius * 1.09
-        let ry = isHead ? radius * 0.98 : radius * 0.94
+        let rx = isHead ? radius * 1.05 : radius * 1.12
+        let ry = isHead ? radius * 0.96 : radius * 0.92
         let rect = CGRect(x: center.x - rx, y: center.y - ry, width: rx * 2, height: ry * 2)
 
-        ctx.setShadow(
-            offset: CGSize(width: 0, height: -2),
-            blur: 7,
-            color: NSColor(calibratedRed: 0.28, green: 0.46, blue: 0.72, alpha: 0.28).cgColor
-        )
-        ctx.setFillColor(NSColor(calibratedRed: 0.95, green: 0.98, blue: 1.0, alpha: 1.0).cgColor)
+        // Базовая плоская заливка тёплым снегом
+        ctx.setFillColor(HolidayPalette.snowNS.cgColor)
         ctx.fillEllipse(in: rect)
-        ctx.setShadow(offset: .zero, blur: 0, color: nil)
 
+        // Плоский cel-shading серп тени справа снизу (как на бороде в нашей 2D-иконке Санты!)
         ctx.saveGState()
         ctx.addEllipse(in: rect)
         ctx.clip()
-
-        let cs = CGColorSpaceCreateDeviceRGB()
-        let colors = [
-            NSColor.white.cgColor,
-            NSColor(calibratedRed: 0.95, green: 0.98, blue: 1.0, alpha: 1.0).cgColor,
-            NSColor(calibratedRed: 0.80, green: 0.89, blue: 0.98, alpha: 1.0).cgColor,
-            NSColor(calibratedRed: 0.70, green: 0.82, blue: 0.95, alpha: 1.0).cgColor
-        ] as CFArray
-        if let grad = CGGradient(colorsSpace: cs, colors: colors, locations: [0.0, 0.52, 0.84, 1.0]) {
-            let lightCenter = CGPoint(x: center.x - rx * 0.28, y: center.y + ry * 0.34)
-            ctx.drawRadialGradient(
-                grad,
-                startCenter: lightCenter,
-                startRadius: radius * 0.08,
-                endCenter: CGPoint(x: center.x + rx * 0.14, y: center.y - ry * 0.18),
-                endRadius: rx * 1.18,
-                options: [.drawsAfterEndLocation]
-            )
-        }
-
-        // Тёплый снежный контровой блик сверху слева
-        ctx.setFillColor(NSColor.white.withAlphaComponent(0.65).cgColor)
-        ctx.fillEllipse(in: CGRect(
-            x: center.x - rx * 0.56,
-            y: center.y + ry * 0.24,
-            width: rx * 0.42,
-            height: ry * 0.26
-        ))
+        let shadowOffsetRect = CGRect(
+            x: center.x - rx * 0.75,
+            y: center.y - ry * 1.45,
+            width: rx * 2.1,
+            height: ry * 1.35
+        )
+        ctx.setFillColor(HolidayPalette.snowShadowNS.cgColor)
+        ctx.fillEllipse(in: shadowOffsetRect)
         ctx.restoreGState()
 
-        // Тонкий деликатный ледяной контур для чёткости на светлых обоях
-        ctx.setStrokeColor(NSColor(calibratedRed: 0.68, green: 0.80, blue: 0.94, alpha: 0.42).cgColor)
-        ctx.setLineWidth(1.0)
+        // Чёткий тёплый чернильный контур #2C1A18
+        ctx.setStrokeColor(ink)
+        ctx.setLineWidth(inkW)
         ctx.strokeEllipse(in: rect)
         ctx.restoreGState()
     }
 
-    private func drawCoalButtons(on tiers: [(center: CGPoint, radius: CGFloat)], headIndex: Int, in ctx: CGContext) {
+    private func draw2DCoalButtons(on tiers: [(center: CGPoint, radius: CGFloat)], headIndex: Int, ink: CGColor, in ctx: CGContext) {
         ctx.saveGState()
         for idx in 0..<headIndex {
             let tier = tiers[idx]
-            let offsets: [CGFloat] = (idx == 0 && tiers.count == 2) ? [-0.26, 0.06, 0.36] : (idx == 1 ? [-0.22, 0.18] : [0.05])
+            let offsets: [CGFloat] = (idx == 0 && tiers.count == 2) ? [-0.25, 0.08, 0.38] : (idx == 1 ? [-0.20, 0.22] : [0.04])
             for off in offsets {
                 let by = tier.center.y + tier.radius * off
-                let r = max(2.6, tier.radius * 0.115)
-                let rect = CGRect(x: tier.center.x - r, y: by - r, width: r * 2, height: r * 2)
-
-                ctx.setShadow(offset: CGSize(width: 0, height: -1), blur: 2, color: NSColor.black.withAlphaComponent(0.25).cgColor)
-                ctx.setFillColor(NSColor(calibratedRed: 0.15, green: 0.17, blue: 0.22, alpha: 1.0).cgColor)
-                ctx.fillEllipse(in: rect)
-                ctx.setShadow(offset: .zero, blur: 0, color: nil)
-
-                // Блик на пуговке
-                ctx.setFillColor(NSColor.white.withAlphaComponent(0.55).cgColor)
-                ctx.fillEllipse(in: CGRect(x: tier.center.x - r * 0.45, y: by + r * 0.12, width: r * 0.55, height: r * 0.55))
+                let r = max(2.8, tier.radius * 0.12)
+                ctx.setFillColor(ink)
+                ctx.fillEllipse(in: CGRect(x: tier.center.x - r, y: by - r, width: r * 2, height: r * 2))
+                ctx.setFillColor(NSColor.white.cgColor)
+                ctx.fillEllipse(in: CGRect(x: tier.center.x - r * 0.45, y: by + r * 0.08, width: r * 0.55, height: r * 0.55))
             }
         }
         ctx.restoreGState()
     }
 
-    private func drawSnowmanArms(
+    private func draw2DCartoonArms(
         _ style: SnowmanArmStyle,
         bodyCenter: CGPoint,
         bodyRadius: CGFloat,
         time: CGFloat,
+        ink: CGColor,
+        inkW: CGFloat,
         in ctx: CGContext
     ) {
         guard style != .none else { return }
         ctx.saveGState()
-        let wave = sin(time * 1.5) * 4.5
+        let wave = sin(time * 1.6) * 4.0
 
-        let barkDark = NSColor(calibratedRed: 0.40, green: 0.24, blue: 0.13, alpha: 1.0)
-        let barkLight = NSColor(calibratedRed: 0.56, green: 0.36, blue: 0.20, alpha: 1.0)
-        let lineW = max(2.8, bodyRadius * 0.12)
+        let leftStart = CGPoint(x: bodyCenter.x - bodyRadius * 0.88, y: bodyCenter.y + bodyRadius * 0.12)
+        let leftEnd = CGPoint(x: bodyCenter.x - bodyRadius * 1.68, y: bodyCenter.y + bodyRadius * 0.58 + wave)
+        let rightStart = CGPoint(x: bodyCenter.x + bodyRadius * 0.88, y: bodyCenter.y + bodyRadius * 0.12)
+        let rightEnd = CGPoint(x: bodyCenter.x + bodyRadius * 1.68, y: bodyCenter.y + bodyRadius * 0.52 - wave)
 
-        let leftStart = CGPoint(x: bodyCenter.x - bodyRadius * 0.85, y: bodyCenter.y + bodyRadius * 0.16)
-        let leftCtrl = CGPoint(x: bodyCenter.x - bodyRadius * 1.28, y: bodyCenter.y + bodyRadius * 0.24)
-        let leftEnd = CGPoint(x: bodyCenter.x - bodyRadius * 1.66, y: bodyCenter.y + bodyRadius * 0.64 + wave)
-
-        let rightStart = CGPoint(x: bodyCenter.x + bodyRadius * 0.85, y: bodyCenter.y + bodyRadius * 0.16)
-        let rightCtrl = CGPoint(x: bodyCenter.x + bodyRadius * 1.28, y: bodyCenter.y + bodyRadius * 0.22)
-        let rightEnd = CGPoint(x: bodyCenter.x + bodyRadius * 1.66, y: bodyCenter.y + bodyRadius * 0.58 - wave)
-
-        // Изогнутые деревянные веточки
-        ctx.setLineCap(.round)
-        ctx.setStrokeColor(barkDark.cgColor)
-        ctx.setLineWidth(lineW)
-        ctx.move(to: leftStart)
-        ctx.addQuadCurve(to: leftEnd, control: leftCtrl)
-        ctx.move(to: rightStart)
-        ctx.addQuadCurve(to: rightEnd, control: rightCtrl)
-        ctx.strokePath()
-
-        ctx.setStrokeColor(barkLight.cgColor)
-        ctx.setLineWidth(lineW * 0.45)
-        ctx.move(to: CGPoint(x: leftStart.x, y: leftStart.y + 1))
-        ctx.addQuadCurve(to: CGPoint(x: leftEnd.x, y: leftEnd.y + 1), control: leftCtrl)
-        ctx.move(to: CGPoint(x: rightStart.x, y: rightStart.y + 1))
-        ctx.addQuadCurve(to: CGPoint(x: rightEnd.x, y: rightEnd.y + 1), control: rightCtrl)
-        ctx.strokePath()
-
-        if style == .mittens {
-            // Уютные красные вязаные варежки с белой опушкой на концах веточек!
-            drawMitten(at: leftEnd, facingLeft: true, scale: max(0.85, bodyRadius / 26.0), in: ctx)
-            drawMitten(at: rightEnd, facingLeft: false, scale: max(0.85, bodyRadius / 26.0), in: ctx)
-        } else {
-            // Пальчики-веточки
-            ctx.setStrokeColor(barkDark.cgColor)
-            ctx.setLineWidth(max(2.0, lineW * 0.72))
-            ctx.move(to: CGPoint(x: (leftCtrl.x + leftEnd.x) * 0.5, y: (leftCtrl.y + leftEnd.y) * 0.5))
-            ctx.addLine(to: CGPoint(x: leftEnd.x + 5, y: leftEnd.y + 9))
-            ctx.move(to: CGPoint(x: (leftCtrl.x + leftEnd.x) * 0.55, y: (leftCtrl.y + leftEnd.y) * 0.5))
-            ctx.addLine(to: CGPoint(x: leftEnd.x - 6, y: leftEnd.y - 4))
-
-            ctx.move(to: CGPoint(x: (rightCtrl.x + rightEnd.x) * 0.5, y: (rightCtrl.y + rightEnd.y) * 0.5))
-            ctx.addLine(to: CGPoint(x: rightEnd.x - 5, y: rightEnd.y + 9))
-            ctx.move(to: CGPoint(x: (rightCtrl.x + rightEnd.x) * 0.55, y: (rightCtrl.y + rightEnd.y) * 0.5))
-            ctx.addLine(to: CGPoint(x: rightEnd.x + 6, y: rightEnd.y - 4))
+        // Внешний чернильный контур веточек + коричневая начинка
+        let branchW = max(3.6, bodyRadius * 0.14)
+        for pass in 0..<2 {
+            ctx.setStrokeColor(pass == 0 ? ink : NSColor(calibratedRed: 136/255, green: 84/255, blue: 48/255, alpha: 1).cgColor)
+            ctx.setLineWidth(pass == 0 ? branchW + 3.2 : branchW)
+            ctx.move(to: leftStart)
+            ctx.addLine(to: leftEnd)
+            ctx.move(to: rightStart)
+            ctx.addLine(to: rightEnd)
+            if style != .mittens && style != .garland {
+                ctx.move(to: CGPoint(x: (leftStart.x + leftEnd.x) * 0.55, y: (leftStart.y + leftEnd.y) * 0.55))
+                ctx.addLine(to: CGPoint(x: leftEnd.x + 6, y: leftEnd.y + 9))
+                ctx.move(to: CGPoint(x: (rightStart.x + rightEnd.x) * 0.55, y: (rightStart.y + rightEnd.y) * 0.55))
+                ctx.addLine(to: CGPoint(x: rightEnd.x - 6, y: rightEnd.y + 9))
+            }
             ctx.strokePath()
         }
 
+        if style == .mittens || style == .garland {
+            draw2DMitten(at: leftEnd, facingLeft: true, scale: max(0.88, bodyRadius / 25.0), ink: ink, inkW: inkW * 0.85, in: ctx)
+            draw2DMitten(at: rightEnd, facingLeft: false, scale: max(0.88, bodyRadius / 25.0), ink: ink, inkW: inkW * 0.85, in: ctx)
+        }
+
         if style == .broom {
-            // Сказочная метла с соломенным веником и красной перевязкой
             let handleBottom = CGPoint(x: rightEnd.x + 6, y: bodyCenter.y - bodyRadius * 1.15)
-            let handleTop = CGPoint(x: rightEnd.x - 5, y: rightEnd.y + 22)
-            ctx.setStrokeColor(NSColor(calibratedRed: 0.55, green: 0.35, blue: 0.16, alpha: 1.0).cgColor)
-            ctx.setLineWidth(3.4)
-            ctx.move(to: handleBottom)
-            ctx.addLine(to: handleTop)
-            ctx.strokePath()
+            let handleTop = CGPoint(x: rightEnd.x - 4, y: rightEnd.y + 20)
+            for pass in 0..<2 {
+                ctx.setStrokeColor(pass == 0 ? ink : NSColor(calibratedRed: 156/255, green: 100/255, blue: 52/255, alpha: 1).cgColor)
+                ctx.setLineWidth(pass == 0 ? 6.4 : 3.4)
+                ctx.move(to: handleBottom)
+                ctx.addLine(to: handleTop)
+                ctx.strokePath()
+            }
 
             let brush = CGMutablePath()
             brush.move(to: handleTop)
-            brush.addLine(to: CGPoint(x: handleTop.x - 14, y: handleTop.y + 22))
-            brush.addQuadCurve(to: CGPoint(x: handleTop.x + 11, y: handleTop.y + 24), control: CGPoint(x: handleTop.x - 2, y: handleTop.y + 28))
+            brush.addLine(to: CGPoint(x: handleTop.x - 13, y: handleTop.y + 21))
+            brush.addLine(to: CGPoint(x: handleTop.x + 10, y: handleTop.y + 23))
             brush.closeSubpath()
             ctx.addPath(brush)
-            ctx.setFillColor(NSColor(calibratedRed: 0.88, green: 0.70, blue: 0.32, alpha: 1.0).cgColor)
+            ctx.setFillColor(HolidayPalette.goldNS.cgColor)
             ctx.fillPath()
-
-            // Красная ленточка на метле
-            ctx.setStrokeColor(NSColor(calibratedRed: 0.86, green: 0.18, blue: 0.22, alpha: 1.0).cgColor)
-            ctx.setLineWidth(3.0)
-            ctx.move(to: CGPoint(x: handleTop.x - 5, y: handleTop.y + 3))
-            ctx.addLine(to: CGPoint(x: handleTop.x + 4, y: handleTop.y + 4))
+            ctx.addPath(brush)
+            ctx.setStrokeColor(ink)
+            ctx.setLineWidth(inkW)
             ctx.strokePath()
         } else if style == .garland {
-            // Светящаяся праздничная гирлянда в лапках!
-            drawMitten(at: leftEnd, facingLeft: true, scale: max(0.8, bodyRadius / 28.0), in: ctx)
-            drawMitten(at: rightEnd, facingLeft: false, scale: max(0.8, bodyRadius / 28.0), in: ctx)
-
             let sagPoint = CGPoint(x: bodyCenter.x, y: bodyCenter.y - bodyRadius * 0.42)
             let wire = CGMutablePath()
             wire.move(to: leftEnd)
             wire.addQuadCurve(to: rightEnd, control: sagPoint)
             ctx.addPath(wire)
-            ctx.setStrokeColor(NSColor(calibratedRed: 0.14, green: 0.32, blue: 0.20, alpha: 0.92).cgColor)
-            ctx.setLineWidth(1.8)
+            ctx.setStrokeColor(ink)
+            ctx.setLineWidth(2.2)
             ctx.strokePath()
 
-            let bulbColors: [NSColor] = [
-                NSColor(calibratedRed: 1.0, green: 0.28, blue: 0.30, alpha: 1.0),
-                NSColor(calibratedRed: 1.0, green: 0.85, blue: 0.22, alpha: 1.0),
-                NSColor(calibratedRed: 0.20, green: 0.92, blue: 0.54, alpha: 1.0),
-                NSColor(calibratedRed: 0.32, green: 0.75, blue: 1.0, alpha: 1.0)
-            ]
-            for i in 0...6 {
-                let t = CGFloat(i) / 6.0
+            let bulbs: [NSColor] = [HolidayPalette.redNS, HolidayPalette.goldNS, HolidayPalette.greenNS, NSColor(calibratedRed: 68/255, green: 162/255, blue: 242/255, alpha: 1)]
+            for i in 0...5 {
+                let t = CGFloat(i) / 5.0
                 let bx = pow(1 - t, 2) * leftEnd.x + 2 * (1 - t) * t * sagPoint.x + pow(t, 2) * rightEnd.x
                 let by = pow(1 - t, 2) * leftEnd.y + 2 * (1 - t) * t * sagPoint.y + pow(t, 2) * rightEnd.y
-                let color = bulbColors[(i + Int(time * 2.2)) % bulbColors.count]
-                let twinkle = 0.82 + 0.18 * sin(time * 5.0 + CGFloat(i))
-                ctx.saveGState()
-                ctx.setShadow(offset: .zero, blur: 8, color: color.cgColor)
-                ctx.setFillColor(color.withAlphaComponent(twinkle).cgColor)
-                ctx.fillEllipse(in: CGRect(x: bx - 3.6, y: by - 3.6, width: 7.2, height: 7.2))
-                ctx.setFillColor(NSColor.white.withAlphaComponent(0.85).cgColor)
-                ctx.fillEllipse(in: CGRect(x: bx - 1.3, y: by - 1.3, width: 2.6, height: 2.6))
-                ctx.restoreGState()
+                let color = bulbs[(i + Int(time * 2.0)) % bulbs.count]
+                let bRect = CGRect(x: bx - 4.2, y: by - 4.2, width: 8.4, height: 8.4)
+                ctx.setFillColor(color.cgColor)
+                ctx.fillEllipse(in: bRect)
+                ctx.setStrokeColor(ink)
+                ctx.setLineWidth(1.6)
+                ctx.strokeEllipse(in: bRect)
             }
         }
 
         ctx.restoreGState()
     }
 
-    private func drawMitten(at pos: CGPoint, facingLeft: Bool, scale: CGFloat, in ctx: CGContext) {
+    private func draw2DMitten(at pos: CGPoint, facingLeft: Bool, scale: CGFloat, ink: CGColor, inkW: CGFloat, in ctx: CGContext) {
         ctx.saveGState()
         ctx.translateBy(x: pos.x, y: pos.y)
-        ctx.rotate(by: facingLeft ? 0.35 : -0.35)
+        ctx.rotate(by: facingLeft ? 0.34 : -0.34)
         ctx.scaleBy(x: scale, y: scale)
 
-        // Красная варежка
-        ctx.setFillColor(NSColor(calibratedRed: 0.88, green: 0.16, blue: 0.22, alpha: 1.0).cgColor)
-        ctx.fillEllipse(in: CGRect(x: -6.5, y: -5.5, width: 13, height: 15))
-        // Большой пальчик
-        let thumbX: CGFloat = facingLeft ? 4.2 : -9.2
-        ctx.fillEllipse(in: CGRect(x: thumbX, y: -1, width: 5.5, height: 7.5))
-        // Белая пушистая манжета
-        ctx.setFillColor(NSColor.white.cgColor)
-        ctx.addPath(CGPath(roundedRect: CGRect(x: -7, y: -7.5, width: 14, height: 4.8), cornerWidth: 2.4, cornerHeight: 2.4, transform: nil))
+        let body = CGRect(x: -6.5, y: -5, width: 13, height: 15)
+        let thumb = CGRect(x: facingLeft ? 3.5 : -9.0, y: -1, width: 6, height: 8)
+        ctx.setFillColor(HolidayPalette.redNS.cgColor)
+        ctx.fillEllipse(in: thumb)
+        ctx.setStrokeColor(ink)
+        ctx.setLineWidth(inkW / scale)
+        ctx.strokeEllipse(in: thumb)
+
+        ctx.fillEllipse(in: body)
+        ctx.strokeEllipse(in: body)
+
+        let cuff = CGPath(roundedRect: CGRect(x: -7.5, y: -8, width: 15, height: 5.5), cornerWidth: 2.7, cornerHeight: 2.7, transform: nil)
+        ctx.addPath(cuff)
+        ctx.setFillColor(HolidayPalette.snowNS.cgColor)
         ctx.fillPath()
+        ctx.addPath(cuff)
+        ctx.strokePath()
         ctx.restoreGState()
     }
 
-    private func drawSnowmanScarf(
+    private func draw2DCartoonScarf(
         _ style: SnowmanScarfStyle,
         neckPoint: CGPoint,
         headRadius: CGFloat,
         sway: CGFloat,
+        ink: CGColor,
+        inkW: CGFloat,
         in ctx: CGContext
     ) {
         guard style != .none else { return }
         ctx.saveGState()
 
-        let (primary, stripe, darkEdge): (NSColor, NSColor, NSColor) = {
-            switch style {
-            case .redStriped:
-                return (
-                    NSColor(calibratedRed: 0.88, green: 0.16, blue: 0.22, alpha: 1.0),
-                    NSColor(calibratedRed: 0.99, green: 0.97, blue: 0.92, alpha: 1.0),
-                    NSColor(calibratedRed: 0.62, green: 0.08, blue: 0.13, alpha: 1.0)
-                )
-            case .emerald:
-                return (
-                    NSColor(calibratedRed: 0.12, green: 0.56, blue: 0.35, alpha: 1.0),
-                    NSColor(calibratedRed: 0.98, green: 0.84, blue: 0.32, alpha: 1.0),
-                    NSColor(calibratedRed: 0.06, green: 0.36, blue: 0.22, alpha: 1.0)
-                )
-            case .nordicBlue:
-                return (
-                    NSColor(calibratedRed: 0.18, green: 0.48, blue: 0.84, alpha: 1.0),
-                    NSColor.white,
-                    NSColor(calibratedRed: 0.10, green: 0.30, blue: 0.58, alpha: 1.0)
-                )
-            case .golden:
-                return (
-                    NSColor(calibratedRed: 0.94, green: 0.68, blue: 0.16, alpha: 1.0),
-                    NSColor(calibratedRed: 0.78, green: 0.18, blue: 0.18, alpha: 1.0),
-                    NSColor(calibratedRed: 0.66, green: 0.44, blue: 0.08, alpha: 1.0)
-                )
-            case .berryPlum:
-                return (
-                    NSColor(calibratedRed: 0.58, green: 0.18, blue: 0.52, alpha: 1.0),
-                    NSColor(calibratedRed: 0.98, green: 0.82, blue: 0.90, alpha: 1.0),
-                    NSColor(calibratedRed: 0.38, green: 0.10, blue: 0.34, alpha: 1.0)
-                )
-            case .none:
-                return (.red, .white, .darkGray)
-            }
-        }()
+        let colors = Holiday2DArtwork.scarfColors(for: style)
+        let breeze = CGFloat(engine.settings.windStrength) * 7 + sin(sway * 2.0) * 3.0
+        let tx = neckPoint.x + headRadius * 0.44
+        let tailWidth = max(10, headRadius * 0.46)
+        let tailLen = headRadius * 1.10
+        let tailEnd = CGPoint(x: tx + 4 + breeze, y: neckPoint.y - tailLen)
 
-        // Свисающий кончик шарфа с бахромой (рисуем чуть позади воротника)
-        let breeze = CGFloat(engine.settings.windStrength) * 8 + sin(sway * 2.1) * 3.8
-        let tx = neckPoint.x + headRadius * 0.42
-        let tailWidth = max(9.5, headRadius * 0.44)
-        let tailLen = headRadius * 1.15
-        let tailEnd = CGPoint(x: tx + 5 + breeze, y: neckPoint.y - tailLen)
-
-        let tailPath = CGMutablePath()
-        tailPath.move(to: CGPoint(x: tx - tailWidth * 0.45, y: neckPoint.y))
-        tailPath.addQuadCurve(
+        let tail = CGMutablePath()
+        tail.move(to: CGPoint(x: tx - tailWidth * 0.45, y: neckPoint.y))
+        tail.addQuadCurve(
             to: CGPoint(x: tailEnd.x - tailWidth * 0.45, y: tailEnd.y),
             control: CGPoint(x: tx - tailWidth * 0.3 + breeze * 0.45, y: neckPoint.y - tailLen * 0.5)
         )
-        tailPath.addLine(to: CGPoint(x: tailEnd.x + tailWidth * 0.55, y: tailEnd.y + 2))
-        tailPath.addQuadCurve(
+        tail.addLine(to: CGPoint(x: tailEnd.x + tailWidth * 0.55, y: tailEnd.y + 1))
+        tail.addQuadCurve(
             to: CGPoint(x: tx + tailWidth * 0.48, y: neckPoint.y),
             control: CGPoint(x: tx + tailWidth * 0.48 + breeze * 0.45, y: neckPoint.y - tailLen * 0.48)
         )
-        tailPath.closeSubpath()
+        tail.closeSubpath()
 
         ctx.saveGState()
-        ctx.setShadow(offset: CGSize(width: 0, height: -2), blur: 4, color: NSColor.black.withAlphaComponent(0.22).cgColor)
-        ctx.addPath(tailPath)
-        ctx.setFillColor(primary.cgColor)
+        ctx.addPath(tail)
+        ctx.setFillColor(colors.primary.cgColor)
         ctx.fillPath()
-        ctx.setShadow(offset: .zero, blur: 0, color: nil)
-
-        // Полоски на кончике шарфа
-        ctx.addPath(tailPath)
+        ctx.addPath(tail)
         ctx.clip()
-        ctx.setFillColor(stripe.withAlphaComponent(0.88).cgColor)
-        ctx.fill(CGRect(x: tailEnd.x - 16, y: tailEnd.y + 8, width: 32, height: 3.5))
-        ctx.fill(CGRect(x: tailEnd.x - 16, y: tailEnd.y + 18, width: 32, height: 3.0))
+        ctx.setFillColor(colors.stripe.cgColor)
+        ctx.fill(CGRect(x: tailEnd.x - 16, y: tailEnd.y + 7, width: 34, height: 4))
         ctx.restoreGState()
 
-        // Бахрома на конце шарфа
-        ctx.setStrokeColor(stripe.cgColor)
-        ctx.setLineWidth(1.5)
-        ctx.setLineCap(.round)
-        for f in 0..<4 {
-            let frac = CGFloat(f) / 3.0
-            let fx = (tailEnd.x - tailWidth * 0.4) + frac * tailWidth * 0.9
-            ctx.move(to: CGPoint(x: fx, y: tailEnd.y + 1))
-            ctx.addLine(to: CGPoint(x: fx + breeze * 0.14, y: tailEnd.y - 5.5))
-        }
+        ctx.addPath(tail)
+        ctx.setStrokeColor(ink)
+        ctx.setLineWidth(inkW)
         ctx.strokePath()
 
-        // Воротник шарфа — мягкая изогнутая дуга вокруг шеи
-        let w = headRadius * 1.72
-        let h = max(8.5, headRadius * 0.44)
+        // Воротник
+        let w = headRadius * 1.76
+        let h = max(9.5, headRadius * 0.46)
         let collarRect = CGRect(x: neckPoint.x - w * 0.5, y: neckPoint.y - h * 0.5, width: w, height: h)
         let collarPath = CGPath(roundedRect: collarRect, cornerWidth: h * 0.48, cornerHeight: h * 0.48, transform: nil)
 
         ctx.saveGState()
-        ctx.setShadow(offset: CGSize(width: 0, height: -2), blur: 5, color: NSColor.black.withAlphaComponent(0.22).cgColor)
-        ctx.addPath(collarPath)
-        ctx.setFillColor(primary.cgColor)
-        ctx.fillPath()
-        ctx.setShadow(offset: .zero, blur: 0, color: nil)
-
         ctx.addPath(collarPath)
         ctx.clip()
-        ctx.setFillColor(stripe.withAlphaComponent(0.88).cgColor)
+        ctx.setFillColor(colors.primary.cgColor)
+        ctx.fill(collarRect)
+        ctx.setFillColor(colors.stripe.cgColor)
         for sx in stride(from: collarRect.minX + 6, to: collarRect.maxX - 4, by: 10) {
-            ctx.fill(CGRect(x: sx, y: collarRect.minY, width: 3.2, height: collarRect.height))
+            ctx.fill(CGRect(x: sx, y: collarRect.minY, width: 3.4, height: collarRect.height))
         }
+        ctx.setFillColor(colors.dark.withAlphaComponent(0.35).cgColor)
+        ctx.fill(CGRect(x: collarRect.minX, y: collarRect.minY, width: collarRect.width, height: 3))
         ctx.restoreGState()
 
         ctx.addPath(collarPath)
-        ctx.setStrokeColor(darkEdge.withAlphaComponent(0.45).cgColor)
-        ctx.setLineWidth(1.0)
+        ctx.setStrokeColor(ink)
+        ctx.setLineWidth(inkW)
         ctx.strokePath()
 
-        // Узелок шарфа сбоку
-        let knotR = max(4.5, h * 0.56)
+        // Узел шарфа
+        let knotR = max(5, h * 0.55)
         let knotRect = CGRect(x: tx - knotR * 0.85, y: neckPoint.y - knotR * 0.85, width: knotR * 1.7, height: knotR * 1.65)
-        ctx.setFillColor(primary.cgColor)
+        ctx.setFillColor(colors.primary.cgColor)
         ctx.fillEllipse(in: knotRect)
-        ctx.setStrokeColor(darkEdge.withAlphaComponent(0.55).cgColor)
-        ctx.setLineWidth(1.0)
+        ctx.setStrokeColor(ink)
+        ctx.setLineWidth(inkW)
         ctx.strokeEllipse(in: knotRect)
 
         ctx.restoreGState()
     }
 
-    private func drawSnowmanFace(
+    private func draw2DCartoonFace(
         face: SnowmanFaceStyle,
         nose: SnowmanNoseStyle,
         headCenter: CGPoint,
         headRadius: CGFloat,
         isBlinking: Bool,
+        ink: CGColor,
+        inkW: CGFloat,
         in ctx: CGContext
     ) {
         ctx.saveGState()
         let eyeY = headCenter.y + headRadius * 0.22
-        let eyeOffset = headRadius * 0.35
-        let eyeR = max(2.4, headRadius * 0.14)
+        let eyeOffset = headRadius * 0.34
+        let eyeR = max(2.6, headRadius * 0.145)
 
-        // Милые румяные щёчки!
-        let cheekY = headCenter.y - headRadius * 0.04
+        // Плоские мультяшные щёчки (точно как в 2D-иконке Санты!)
+        let cheekY = headCenter.y - headRadius * 0.05
         let cheekX = headRadius * 0.50
-        let cheekW = headRadius * 0.34
-        let cheekH = headRadius * 0.20
-        ctx.setFillColor(NSColor(calibratedRed: 1.0, green: 0.48, blue: 0.56, alpha: 0.38).cgColor)
-        ctx.fillEllipse(in: CGRect(x: headCenter.x - cheekX - cheekW * 0.5, y: cheekY - cheekH * 0.5, width: cheekW, height: cheekH))
-        ctx.fillEllipse(in: CGRect(x: headCenter.x + cheekX - cheekW * 0.5, y: cheekY - cheekH * 0.5, width: cheekW, height: cheekH))
+        ctx.setFillColor(NSColor(calibratedRed: 255/255, green: 132/255, blue: 142/255, alpha: 0.65).cgColor)
+        ctx.fillEllipse(in: CGRect(x: headCenter.x - cheekX - headRadius * 0.18, y: cheekY - headRadius * 0.11, width: headRadius * 0.36, height: headRadius * 0.22))
+        ctx.fillEllipse(in: CGRect(x: headCenter.x + cheekX - headRadius * 0.18, y: cheekY - headRadius * 0.11, width: headRadius * 0.36, height: headRadius * 0.22))
 
-        // Глазки (с живым морганием!)
+        // Глазки
         switch face {
         case .classic:
             if isBlinking {
-                drawHappyArcEye(at: CGPoint(x: headCenter.x - eyeOffset, y: eyeY), radius: eyeR, in: ctx)
-                drawHappyArcEye(at: CGPoint(x: headCenter.x + eyeOffset, y: eyeY), radius: eyeR, in: ctx)
+                draw2DArcEye(at: CGPoint(x: headCenter.x - eyeOffset, y: eyeY), radius: eyeR, ink: ink, in: ctx)
+                draw2DArcEye(at: CGPoint(x: headCenter.x + eyeOffset, y: eyeY), radius: eyeR, ink: ink, in: ctx)
             } else {
-                drawGlossyEye(at: CGPoint(x: headCenter.x - eyeOffset, y: eyeY), radius: eyeR, in: ctx)
-                drawGlossyEye(at: CGPoint(x: headCenter.x + eyeOffset, y: eyeY), radius: eyeR, in: ctx)
+                draw2DOvalEye(at: CGPoint(x: headCenter.x - eyeOffset, y: eyeY), radius: eyeR, ink: ink, in: ctx)
+                draw2DOvalEye(at: CGPoint(x: headCenter.x + eyeOffset, y: eyeY), radius: eyeR, ink: ink, in: ctx)
             }
 
         case .joyful:
-            drawHappyArcEye(at: CGPoint(x: headCenter.x - eyeOffset, y: eyeY - 1), radius: eyeR * 1.1, in: ctx)
-            drawHappyArcEye(at: CGPoint(x: headCenter.x + eyeOffset, y: eyeY - 1), radius: eyeR * 1.1, in: ctx)
+            draw2DArcEye(at: CGPoint(x: headCenter.x - eyeOffset, y: eyeY - 1), radius: eyeR * 1.1, ink: ink, in: ctx)
+            draw2DArcEye(at: CGPoint(x: headCenter.x + eyeOffset, y: eyeY - 1), radius: eyeR * 1.1, ink: ink, in: ctx)
 
         case .wink:
-            if isBlinking {
-                drawHappyArcEye(at: CGPoint(x: headCenter.x - eyeOffset, y: eyeY), radius: eyeR, in: ctx)
-            } else {
-                drawGlossyEye(at: CGPoint(x: headCenter.x - eyeOffset, y: eyeY), radius: eyeR, in: ctx)
-            }
-            drawHappyArcEye(at: CGPoint(x: headCenter.x + eyeOffset, y: eyeY - 1), radius: eyeR * 1.15, in: ctx)
+            draw2DOvalEye(at: CGPoint(x: headCenter.x - eyeOffset, y: eyeY), radius: eyeR, ink: ink, in: ctx)
+            draw2DArcEye(at: CGPoint(x: headCenter.x + eyeOffset, y: eyeY - 1), radius: eyeR * 1.15, ink: ink, in: ctx)
 
         case .sunglasses:
-            let glassW = headRadius * 0.62
-            let glassH = headRadius * 0.40
-            let leftRect = CGRect(x: headCenter.x - eyeOffset - glassW * 0.54, y: eyeY - glassH * 0.5, width: glassW, height: glassH)
-            let rightRect = CGRect(x: headCenter.x + eyeOffset - glassW * 0.46, y: eyeY - glassH * 0.5, width: glassW, height: glassH)
-            let leftPath = CGPath(roundedRect: leftRect, cornerWidth: 4, cornerHeight: 4, transform: nil)
-            let rightPath = CGPath(roundedRect: rightRect, cornerWidth: 4, cornerHeight: 4, transform: nil)
-
-            ctx.setFillColor(NSColor(calibratedRed: 0.08, green: 0.11, blue: 0.18, alpha: 0.96).cgColor)
-            ctx.addPath(leftPath)
-            ctx.addPath(rightPath)
+            let gw = headRadius * 0.64
+            let gh = headRadius * 0.42
+            let leftRect = CGRect(x: headCenter.x - eyeOffset - gw * 0.54, y: eyeY - gh * 0.5, width: gw, height: gh)
+            let rightRect = CGRect(x: headCenter.x + eyeOffset - gw * 0.46, y: eyeY - gh * 0.5, width: gw, height: gh)
+            ctx.setFillColor(ink)
+            ctx.addPath(CGPath(roundedRect: leftRect, cornerWidth: 4, cornerHeight: 4, transform: nil))
+            ctx.addPath(CGPath(roundedRect: rightRect, cornerWidth: 4, cornerHeight: 4, transform: nil))
             ctx.fillPath()
-
-            // Голубой зимний блик на линзах
-            ctx.setStrokeColor(NSColor(calibratedRed: 0.45, green: 0.85, blue: 1.0, alpha: 0.55).cgColor)
-            ctx.setLineWidth(1.5)
+            // Чёткий 2D-блик полоской
+            ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.75).cgColor)
+            ctx.setLineWidth(1.8)
             ctx.move(to: CGPoint(x: leftRect.minX + 3, y: leftRect.minY + 3))
             ctx.addLine(to: CGPoint(x: leftRect.midX, y: leftRect.maxY - 2))
             ctx.move(to: CGPoint(x: rightRect.minX + 3, y: rightRect.minY + 3))
             ctx.addLine(to: CGPoint(x: rightRect.midX, y: rightRect.maxY - 2))
             ctx.strokePath()
-
-            ctx.setStrokeColor(NSColor(calibratedWhite: 0.12, alpha: 1.0).cgColor)
-            ctx.setLineWidth(2.2)
+            ctx.setStrokeColor(ink)
+            ctx.setLineWidth(2.4)
             ctx.move(to: CGPoint(x: leftRect.maxX - 1, y: eyeY + 1))
             ctx.addLine(to: CGPoint(x: rightRect.minX + 1, y: eyeY + 1))
             ctx.strokePath()
         }
 
-        // Тёплая улыбка из аккуратных угольков
-        ctx.setFillColor(NSColor(calibratedRed: 0.16, green: 0.18, blue: 0.24, alpha: 0.94).cgColor)
-        for step in -2...2 {
-            let angle = -0.5 * .pi + CGFloat(step) * 0.24
-            let smileR = headRadius * 0.44
-            let sx = headCenter.x + cos(angle) * smileR
-            let sy = headCenter.y - headRadius * 0.02 + sin(angle) * smileR * 0.70
-            let dotR: CGFloat = (abs(step) == 2) ? 1.4 : 1.75
-            ctx.fillEllipse(in: CGRect(x: sx - dotR, y: sy - dotR, width: dotR * 2, height: dotR * 2))
-        }
+        // Весёлая мультяшная дуга улыбки
+        ctx.setStrokeColor(ink)
+        ctx.setLineWidth(max(2.0, headRadius * 0.095))
+        ctx.addArc(center: CGPoint(x: headCenter.x, y: headCenter.y - headRadius * 0.08), radius: headRadius * 0.34, startAngle: 1.15 * .pi, endAngle: 1.85 * .pi, clockwise: false)
+        ctx.strokePath()
 
-        // Объёмный нос
-        let noseY = headCenter.y + headRadius * 0.01
+        // 2D-нос с чётким контуром
+        let noseY = headCenter.y + headRadius * 0.02
         switch nose {
         case .carrot:
             let carrot = CGMutablePath()
-            let baseH = headRadius * 0.17
-            carrot.move(to: CGPoint(x: headCenter.x - 1.5, y: noseY + baseH))
-            carrot.addQuadCurve(
-                to: CGPoint(x: headCenter.x + headRadius * 0.88, y: noseY + 1.5),
-                control: CGPoint(x: headCenter.x + headRadius * 0.45, y: noseY + baseH * 0.8)
-            )
-            carrot.addQuadCurve(
-                to: CGPoint(x: headCenter.x - 1.5, y: noseY - baseH * 0.85),
-                control: CGPoint(x: headCenter.x + headRadius * 0.42, y: noseY - baseH * 0.75)
-            )
+            let baseH = headRadius * 0.19
+            carrot.move(to: CGPoint(x: headCenter.x - 2, y: noseY + baseH))
+            carrot.addLine(to: CGPoint(x: headCenter.x + headRadius * 0.90, y: noseY + 1))
+            carrot.addLine(to: CGPoint(x: headCenter.x - 2, y: noseY - baseH * 0.9))
             carrot.closeSubpath()
 
             ctx.saveGState()
-            ctx.setShadow(offset: CGSize(width: 0, height: -1.5), blur: 3, color: NSColor.black.withAlphaComponent(0.22).cgColor)
             ctx.addPath(carrot)
-            ctx.setFillColor(NSColor(calibratedRed: 0.98, green: 0.48, blue: 0.10, alpha: 1.0).cgColor)
+            ctx.setFillColor(HolidayPalette.orangeNS.cgColor)
             ctx.fillPath()
-            ctx.setShadow(offset: .zero, blur: 0, color: nil)
-
-            // Детали-бороздки на морковке и верхний блик
             ctx.addPath(carrot)
             ctx.clip()
-            ctx.setStrokeColor(NSColor(calibratedRed: 0.78, green: 0.30, blue: 0.04, alpha: 0.55).cgColor)
-            ctx.setLineWidth(1.0)
-            for ridge in [0.22, 0.46, 0.66] as [CGFloat] {
-                let rx = headCenter.x + headRadius * ridge
-                ctx.move(to: CGPoint(x: rx, y: noseY - baseH))
-                ctx.addLine(to: CGPoint(x: rx - 1, y: noseY + baseH * 0.5))
-            }
-            ctx.strokePath()
+            ctx.setFillColor(HolidayPalette.orangeDarkNS.cgColor)
+            ctx.fill(CGRect(x: headCenter.x - 3, y: noseY - baseH, width: headRadius, height: baseH))
             ctx.restoreGState()
 
+            ctx.addPath(carrot)
+            ctx.setStrokeColor(ink)
+            ctx.setLineWidth(inkW * 0.85)
+            ctx.strokePath()
+
         case .redButton:
-            let r = max(3.6, headRadius * 0.19)
+            let r = max(4.0, headRadius * 0.21)
             let rect = CGRect(x: headCenter.x - r, y: noseY - r, width: r * 2, height: r * 2)
-            ctx.setShadow(offset: CGSize(width: 0, height: -1), blur: 2.5, color: NSColor.black.withAlphaComponent(0.25).cgColor)
-            ctx.setFillColor(NSColor(calibratedRed: 0.92, green: 0.16, blue: 0.24, alpha: 1.0).cgColor)
+            ctx.setFillColor(HolidayPalette.redNS.cgColor)
             ctx.fillEllipse(in: rect)
-            ctx.setShadow(offset: .zero, blur: 0, color: nil)
-            ctx.setFillColor(NSColor.white.withAlphaComponent(0.65).cgColor)
-            ctx.fillEllipse(in: CGRect(x: headCenter.x - r * 0.45, y: noseY + r * 0.15, width: r * 0.55, height: r * 0.55))
+            ctx.setFillColor(NSColor.white.withAlphaComponent(0.75).cgColor)
+            ctx.fillEllipse(in: CGRect(x: headCenter.x - r * 0.45, y: noseY + r * 0.12, width: r * 0.55, height: r * 0.45))
+            ctx.setStrokeColor(ink)
+            ctx.setLineWidth(inkW * 0.85)
+            ctx.strokeEllipse(in: rect)
 
         case .pinecone:
-            let r = max(3.8, headRadius * 0.20)
-            ctx.setFillColor(NSColor(calibratedRed: 0.50, green: 0.30, blue: 0.14, alpha: 1.0).cgColor)
-            ctx.fillEllipse(in: CGRect(x: headCenter.x - r * 0.6, y: noseY - r * 0.85, width: r * 2.1, height: r * 1.65))
-            ctx.setStrokeColor(NSColor(calibratedRed: 0.34, green: 0.18, blue: 0.08, alpha: 0.7).cgColor)
-            ctx.setLineWidth(1.0)
-            ctx.strokeEllipse(in: CGRect(x: headCenter.x - r * 0.6, y: noseY - r * 0.85, width: r * 2.1, height: r * 1.65))
+            let r = max(4.2, headRadius * 0.21)
+            let rect = CGRect(x: headCenter.x - r * 0.6, y: noseY - r * 0.85, width: r * 2.1, height: r * 1.65)
+            ctx.setFillColor(NSColor(calibratedRed: 132/255, green: 80/255, blue: 42/255, alpha: 1).cgColor)
+            ctx.fillEllipse(in: rect)
+            ctx.setStrokeColor(ink)
+            ctx.setLineWidth(inkW * 0.85)
+            ctx.strokeEllipse(in: rect)
         }
 
         ctx.restoreGState()
     }
 
-    private func drawGlossyEye(at center: CGPoint, radius: CGFloat, in ctx: CGContext) {
-        ctx.setFillColor(NSColor(calibratedRed: 0.10, green: 0.12, blue: 0.17, alpha: 1.0).cgColor)
-        ctx.fillEllipse(in: CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2))
-        // Большой и малый живые блики
+    private func draw2DOvalEye(at center: CGPoint, radius: CGFloat, ink: CGColor, in ctx: CGContext) {
+        ctx.setFillColor(ink)
+        ctx.fillEllipse(in: CGRect(x: center.x - radius * 0.88, y: center.y - radius * 1.08, width: radius * 1.76, height: radius * 2.16))
         ctx.setFillColor(NSColor.white.cgColor)
-        ctx.fillEllipse(in: CGRect(x: center.x - radius * 0.45, y: center.y + radius * 0.12, width: radius * 0.68, height: radius * 0.68))
-        ctx.fillEllipse(in: CGRect(x: center.x + radius * 0.15, y: center.y - radius * 0.42, width: radius * 0.34, height: radius * 0.34))
+        ctx.fillEllipse(in: CGRect(x: center.x - radius * 0.42, y: center.y + radius * 0.12, width: radius * 0.66, height: radius * 0.72))
     }
 
-    private func drawHappyArcEye(at center: CGPoint, radius: CGFloat, in ctx: CGContext) {
-        ctx.setStrokeColor(NSColor(calibratedRed: 0.12, green: 0.14, blue: 0.20, alpha: 1.0).cgColor)
-        ctx.setLineWidth(max(1.8, radius * 0.65))
-        ctx.setLineCap(.round)
-        ctx.addArc(center: CGPoint(x: center.x, y: center.y - radius * 0.25), radius: radius * 1.05, startAngle: 0.18 * .pi, endAngle: 0.82 * .pi, clockwise: false)
+    private func draw2DArcEye(at center: CGPoint, radius: CGFloat, ink: CGColor, in ctx: CGContext) {
+        ctx.setStrokeColor(ink)
+        ctx.setLineWidth(max(2.2, radius * 0.68))
+        ctx.addArc(center: CGPoint(x: center.x, y: center.y - radius * 0.2), radius: radius * 1.05, startAngle: 0.15 * .pi, endAngle: 0.85 * .pi, clockwise: false)
         ctx.strokePath()
     }
 
-    private func drawSnowmanHat(
+    private func draw2DCartoonHat(
         _ style: SnowmanHatStyle,
         headCenter: CGPoint,
         headRadius: CGFloat,
         sway: CGFloat,
+        ink: CGColor,
+        inkW: CGFloat,
         in ctx: CGContext
     ) {
         guard style != .none else { return }
         ctx.saveGState()
-        let topY = headCenter.y + headRadius * 0.74
+        let topY = headCenter.y + headRadius * 0.72
 
         switch style {
         case .topHat:
-            // Изящный цилиндр слегка набекрень с лентой и веточкой остролиста!
             ctx.translateBy(x: headCenter.x, y: topY)
-            ctx.rotate(by: -0.09)
+            ctx.rotate(by: -0.10)
 
-            let brimW = headRadius * 2.05
-            let brimRect = CGRect(x: -brimW * 0.5, y: -3, width: brimW, height: 6.5)
-            ctx.setShadow(offset: CGSize(width: 0, height: -2), blur: 5, color: NSColor.black.withAlphaComponent(0.28).cgColor)
-            ctx.setFillColor(NSColor(calibratedRed: 0.13, green: 0.14, blue: 0.18, alpha: 1.0).cgColor)
-            ctx.addPath(CGPath(roundedRect: brimRect, cornerWidth: 3.2, cornerHeight: 3.2, transform: nil))
-            ctx.fillPath()
-            ctx.setShadow(offset: .zero, blur: 0, color: nil)
-
-            // Слегка расклешённая тулья цилиндра
-            let crownBottomW = headRadius * 1.24
-            let crownTopW = headRadius * 1.38
-            let crownH = headRadius * 1.22
-            let crown = CGMutablePath()
-            crown.move(to: CGPoint(x: -crownBottomW * 0.5, y: 2))
-            crown.addLine(to: CGPoint(x: -crownTopW * 0.5, y: 2 + crownH))
-            crown.addQuadCurve(to: CGPoint(x: crownTopW * 0.5, y: 2 + crownH), control: CGPoint(x: 0, y: 6 + crownH))
-            crown.addLine(to: CGPoint(x: crownBottomW * 0.5, y: 2))
-            crown.closeSubpath()
+            let cw = headRadius * 1.28
+            let ch = headRadius * 1.18
+            let crown = CGPath(roundedRect: CGRect(x: -cw * 0.5, y: 1, width: cw, height: ch), cornerWidth: 4, cornerHeight: 4, transform: nil)
+            ctx.saveGState()
             ctx.addPath(crown)
-            ctx.setFillColor(NSColor(calibratedRed: 0.15, green: 0.16, blue: 0.21, alpha: 1.0).cgColor)
+            ctx.clip()
+            ctx.setFillColor(NSColor(calibratedRed: 46/255, green: 44/255, blue: 54/255, alpha: 1).cgColor)
+            ctx.fill(CGRect(x: -cw, y: 0, width: cw * 2, height: ch + 4))
+            ctx.setFillColor(HolidayPalette.redNS.cgColor)
+            ctx.fill(CGRect(x: -cw, y: 2, width: cw * 2, height: 7))
+            ctx.restoreGState()
+            ctx.addPath(crown)
+            ctx.setStrokeColor(ink)
+            ctx.setLineWidth(inkW)
+            ctx.strokePath()
+
+            let brim = CGPath(roundedRect: CGRect(x: -headRadius * 1.04, y: -3.5, width: headRadius * 2.08, height: 7), cornerWidth: 3.5, cornerHeight: 3.5, transform: nil)
+            ctx.addPath(brim)
+            ctx.setFillColor(NSColor(calibratedRed: 46/255, green: 44/255, blue: 54/255, alpha: 1).cgColor)
             ctx.fillPath()
+            ctx.addPath(brim)
+            ctx.strokePath()
 
-            // Шёлковый вертикальный блик на цилиндре
-            ctx.setFillColor(NSColor.white.withAlphaComponent(0.14).cgColor)
-            ctx.fill(CGRect(x: -crownBottomW * 0.30, y: 6, width: crownBottomW * 0.18, height: crownH - 6))
-
-            // Алая лента
-            ctx.setFillColor(NSColor(calibratedRed: 0.88, green: 0.16, blue: 0.22, alpha: 1.0).cgColor)
-            ctx.fill(CGRect(x: -crownBottomW * 0.51, y: 3, width: crownBottomW * 1.02, height: 6))
-
-            // Веточка остролиста (2 зелёных листика + 2 красные ягодки)
-            ctx.setFillColor(NSColor(calibratedRed: 0.14, green: 0.62, blue: 0.30, alpha: 1.0).cgColor)
-            ctx.fillEllipse(in: CGRect(x: crownBottomW * 0.14, y: 5, width: 10, height: 5))
-            ctx.fillEllipse(in: CGRect(x: crownBottomW * 0.22, y: 8, width: 9, height: 5))
-            ctx.setFillColor(NSColor(calibratedRed: 1.0, green: 0.22, blue: 0.25, alpha: 1.0).cgColor)
-            ctx.fillEllipse(in: CGRect(x: crownBottomW * 0.20, y: 6, width: 4.2, height: 4.2))
-            ctx.fillEllipse(in: CGRect(x: crownBottomW * 0.28, y: 5.5, width: 4.0, height: 4.0))
+            // Остролист с чётким контуром
+            ctx.setFillColor(HolidayPalette.greenNS.cgColor)
+            ctx.fillEllipse(in: CGRect(x: cw * 0.12, y: 4, width: 10, height: 5.5))
+            ctx.setFillColor(HolidayPalette.redNS.cgColor)
+            ctx.fillEllipse(in: CGRect(x: cw * 0.20, y: 4.5, width: 5, height: 5))
+            ctx.setStrokeColor(ink)
+            ctx.setLineWidth(1.4)
+            ctx.strokeEllipse(in: CGRect(x: cw * 0.20, y: 4.5, width: 5, height: 5))
 
         case .santaHat:
-            // Плюшевый бархатный колпак Санты с пушистыми облачками меха и большим помпоном!
-            let tipBounce = sin(sway * 1.8) * 2.5
-            let tipPoint = CGPoint(x: headCenter.x + headRadius * 1.08, y: topY + headRadius * 0.58 + tipBounce)
-
+            let tipPoint = CGPoint(x: headCenter.x + headRadius * 1.12, y: topY + headRadius * 0.54 + sin(sway * 1.8) * 2.5)
             let cone = CGMutablePath()
             cone.move(to: CGPoint(x: headCenter.x - headRadius * 0.90, y: topY))
             cone.addCurve(
                 to: tipPoint,
-                control1: CGPoint(x: headCenter.x - headRadius * 0.45, y: topY + headRadius * 1.55),
-                control2: CGPoint(x: headCenter.x + headRadius * 0.82, y: topY + headRadius * 1.48)
+                control1: CGPoint(x: headCenter.x - headRadius * 0.42, y: topY + headRadius * 1.56),
+                control2: CGPoint(x: headCenter.x + headRadius * 0.86, y: topY + headRadius * 1.48)
             )
-            cone.addQuadCurve(
-                to: CGPoint(x: headCenter.x + headRadius * 0.88, y: topY),
-                control: CGPoint(x: headCenter.x + headRadius * 0.95, y: topY + headRadius * 0.35)
-            )
+            cone.addQuadCurve(to: CGPoint(x: headCenter.x + headRadius * 0.86, y: topY), control: CGPoint(x: headCenter.x + headRadius * 0.94, y: topY + headRadius * 0.34))
             cone.closeSubpath()
 
-            ctx.setShadow(offset: CGSize(width: 0, height: -2), blur: 5, color: NSColor.black.withAlphaComponent(0.22).cgColor)
+            ctx.saveGState()
             ctx.addPath(cone)
-            ctx.setFillColor(NSColor(calibratedRed: 0.88, green: 0.12, blue: 0.18, alpha: 1.0).cgColor)
+            ctx.setFillColor(HolidayPalette.redNS.cgColor)
             ctx.fillPath()
-            ctx.setShadow(offset: .zero, blur: 0, color: nil)
+            ctx.addPath(cone)
+            ctx.clip()
+            ctx.setFillColor(HolidayPalette.redDarkNS.cgColor)
+            ctx.fill(CGRect(x: headCenter.x + headRadius * 0.36, y: topY, width: headRadius, height: headRadius * 1.6))
+            ctx.restoreGState()
 
-            // Пушистая меховая опушка из мягких кружочков-облачков
-            ctx.setFillColor(NSColor.white.cgColor)
-            let puffCount = 7
-            for p in 0..<puffCount {
-                let frac = CGFloat(p) / CGFloat(puffCount - 1)
-                let px = (headCenter.x - headRadius * 0.88) + frac * (headRadius * 1.76)
-                let py = topY + sin(frac * .pi) * 2.5
-                let pr = max(4.2, headRadius * 0.23)
-                ctx.fillEllipse(in: CGRect(x: px - pr, y: py - pr * 0.8, width: pr * 2, height: pr * 1.7))
-            }
+            ctx.addPath(cone)
+            ctx.setStrokeColor(ink)
+            ctx.setLineWidth(inkW)
+            ctx.strokePath()
 
-            // Большой пушистый помпон
-            let pomR = max(5.2, headRadius * 0.30)
-            ctx.setShadow(offset: CGSize(width: 0, height: -1), blur: 4, color: NSColor(calibratedRed: 0.55, green: 0.68, blue: 0.85, alpha: 0.4).cgColor)
-            ctx.fillEllipse(in: CGRect(x: tipPoint.x - pomR, y: tipPoint.y - pomR, width: pomR * 2, height: pomR * 2))
+            // Чёткая 2D-опушка
+            let fur = CGPath(roundedRect: CGRect(x: headCenter.x - headRadius * 0.96, y: topY - 4, width: headRadius * 1.92, height: max(8.5, headRadius * 0.38)), cornerWidth: 4.5, cornerHeight: 4.5, transform: nil)
+            ctx.addPath(fur)
+            ctx.setFillColor(HolidayPalette.snowNS.cgColor)
+            ctx.fillPath()
+            ctx.addPath(fur)
+            ctx.strokePath()
+
+            // Большой 2D-помпон
+            let pomR = max(5.4, headRadius * 0.30)
+            let pomRect = CGRect(x: tipPoint.x - pomR, y: tipPoint.y - pomR, width: pomR * 2, height: pomR * 2)
+            ctx.setFillColor(HolidayPalette.snowNS.cgColor)
+            ctx.fillEllipse(in: pomRect)
+            ctx.strokeEllipse(in: pomRect)
 
         case .bucket:
-            // Обаятельное жестяное ведёрко набекрень со снежной шапочкой сверху
             ctx.translateBy(x: headCenter.x, y: topY)
-            ctx.rotate(by: -0.16)
-            let bw = headRadius * 1.56
-            let bh = headRadius * 1.20
-            let bucket = CGMutablePath()
-            bucket.move(to: CGPoint(x: -bw * 0.54, y: -3))
-            bucket.addLine(to: CGPoint(x: -bw * 0.38, y: bh))
-            bucket.addLine(to: CGPoint(x: bw * 0.38, y: bh))
-            bucket.addLine(to: CGPoint(x: bw * 0.54, y: -3))
-            bucket.closeSubpath()
+            ctx.rotate(by: -0.15)
+            let bw = headRadius * 1.54
+            let bh = headRadius * 1.18
+            let b = CGMutablePath()
+            b.move(to: CGPoint(x: -bw * 0.54, y: -3))
+            b.addLine(to: CGPoint(x: -bw * 0.38, y: bh))
+            b.addLine(to: CGPoint(x: bw * 0.38, y: bh))
+            b.addLine(to: CGPoint(x: bw * 0.54, y: -3))
+            b.closeSubpath()
 
             ctx.saveGState()
-            ctx.addPath(bucket)
+            ctx.addPath(b)
+            ctx.setFillColor(NSColor(calibratedRed: 158/255, green: 178/255, blue: 198/255, alpha: 1).cgColor)
+            ctx.fillPath()
+            ctx.addPath(b)
             ctx.clip()
-            let cs = CGColorSpaceCreateDeviceRGB()
-            let metalColors = [
-                NSColor(calibratedRed: 0.48, green: 0.56, blue: 0.68, alpha: 1.0).cgColor,
-                NSColor(calibratedRed: 0.84, green: 0.90, blue: 0.96, alpha: 1.0).cgColor,
-                NSColor(calibratedRed: 0.52, green: 0.60, blue: 0.72, alpha: 1.0).cgColor
-            ] as CFArray
-            if let grad = CGGradient(colorsSpace: cs, colors: metalColors, locations: [0, 0.42, 1]) {
-                ctx.drawLinearGradient(grad, start: CGPoint(x: -bw * 0.5, y: 0), end: CGPoint(x: bw * 0.5, y: 0), options: [])
-            }
+            ctx.setFillColor(NSColor(calibratedRed: 124/255, green: 146/255, blue: 168/255, alpha: 1).cgColor)
+            ctx.fill(CGRect(x: bw * 0.10, y: -4, width: bw * 0.5, height: bh + 8))
             ctx.restoreGState()
 
-            ctx.addPath(bucket)
-            ctx.setStrokeColor(NSColor(calibratedRed: 0.36, green: 0.44, blue: 0.54, alpha: 1.0).cgColor)
-            ctx.setLineWidth(1.4)
+            ctx.addPath(b)
+            ctx.setStrokeColor(ink)
+            ctx.setLineWidth(inkW)
             ctx.strokePath()
 
-            // Снежок на макушке ведра
-            ctx.setFillColor(NSColor.white.cgColor)
-            ctx.fillEllipse(in: CGRect(x: -bw * 0.34, y: bh - 3, width: bw * 0.68, height: 7))
+            let snow = CGRect(x: -bw * 0.34, y: bh - 3.5, width: bw * 0.68, height: 7.5)
+            ctx.setFillColor(HolidayPalette.snowNS.cgColor)
+            ctx.fillEllipse(in: snow)
+            ctx.strokeEllipse(in: snow)
 
         case .beanie:
-            // Тёплая скандинавская вязаная шапка в полоску с пышным помпоном
-            let domeRect = CGRect(x: headCenter.x - headRadius * 0.90, y: topY - headRadius * 0.42, width: headRadius * 1.80, height: headRadius * 1.56)
+            let dome = CGMutablePath()
+            dome.addArc(center: CGPoint(x: headCenter.x, y: topY), radius: headRadius * 0.90, startAngle: 0, endAngle: .pi, clockwise: false)
+            dome.closeSubpath()
             ctx.saveGState()
-            ctx.clip(to: CGRect(x: domeRect.minX - 4, y: topY - 2, width: domeRect.width + 8, height: headRadius * 1.6))
-            ctx.setFillColor(NSColor(calibratedRed: 0.16, green: 0.48, blue: 0.82, alpha: 1.0).cgColor)
-            ctx.fillEllipse(in: domeRect)
-
-            // Белая и золотая полоски на шапке
-            ctx.addEllipse(in: domeRect)
+            ctx.addPath(dome)
             ctx.clip()
-            ctx.setFillColor(NSColor.white.withAlphaComponent(0.90).cgColor)
-            ctx.fill(CGRect(x: domeRect.minX, y: topY + headRadius * 0.34, width: domeRect.width, height: 4.5))
-            ctx.setFillColor(NSColor(calibratedRed: 0.96, green: 0.78, blue: 0.24, alpha: 1.0).cgColor)
-            ctx.fill(CGRect(x: domeRect.minX, y: topY + headRadius * 0.52, width: domeRect.width, height: 3.5))
+            ctx.setFillColor(NSColor(calibratedRed: 46/255, green: 120/255, blue: 204/255, alpha: 1).cgColor)
+            ctx.fill(CGRect(x: headCenter.x - headRadius, y: topY, width: headRadius * 2, height: headRadius))
+            ctx.setFillColor(HolidayPalette.snowNS.cgColor)
+            ctx.fill(CGRect(x: headCenter.x - headRadius, y: topY + headRadius * 0.36, width: headRadius * 2, height: 5))
             ctx.restoreGState()
-
-            // Рельефный отворот шапки
-            let cuffRect = CGRect(x: headCenter.x - headRadius * 0.95, y: topY - 4, width: headRadius * 1.90, height: 8.5)
-            let cuffPath = CGPath(roundedRect: cuffRect, cornerWidth: 4.2, cornerHeight: 4.2, transform: nil)
-            ctx.addPath(cuffPath)
-            ctx.setFillColor(NSColor(calibratedRed: 0.94, green: 0.76, blue: 0.24, alpha: 1.0).cgColor)
-            ctx.fillPath()
-            // Рельеф вязки на отвороте
-            ctx.setStrokeColor(NSColor(calibratedRed: 0.76, green: 0.56, blue: 0.12, alpha: 0.5).cgColor)
-            ctx.setLineWidth(1.1)
-            for rx in stride(from: cuffRect.minX + 6, to: cuffRect.maxX - 4, by: 6) {
-                ctx.move(to: CGPoint(x: rx, y: cuffRect.minY + 1.5))
-                ctx.addLine(to: CGPoint(x: rx, y: cuffRect.maxY - 1.5))
-            }
+            ctx.addPath(dome)
+            ctx.setStrokeColor(ink)
+            ctx.setLineWidth(inkW)
             ctx.strokePath()
 
-            // Пышный помпон сверху
+            let cuff = CGPath(roundedRect: CGRect(x: headCenter.x - headRadius * 0.96, y: topY - 4.5, width: headRadius * 1.92, height: 9), cornerWidth: 4.5, cornerHeight: 4.5, transform: nil)
+            ctx.addPath(cuff)
+            ctx.setFillColor(HolidayPalette.goldNS.cgColor)
+            ctx.fillPath()
+            ctx.addPath(cuff)
+            ctx.strokePath()
+
             let pomR = max(5.2, headRadius * 0.28)
-            ctx.setFillColor(NSColor.white.cgColor)
-            ctx.fillEllipse(in: CGRect(x: headCenter.x - pomR, y: topY + headRadius * 1.02 - pomR, width: pomR * 2, height: pomR * 2))
+            let pom = CGRect(x: headCenter.x - pomR, y: topY + headRadius * 0.92 - pomR, width: pomR * 2, height: pomR * 2)
+            ctx.setFillColor(HolidayPalette.snowNS.cgColor)
+            ctx.fillEllipse(in: pom)
+            ctx.strokeEllipse(in: pom)
 
         case .antlers:
-            // Красный ободок с оленьими рожками и золотыми бубенцами!
-            ctx.setStrokeColor(NSColor(calibratedRed: 0.86, green: 0.16, blue: 0.22, alpha: 1.0).cgColor)
-            ctx.setLineWidth(3.2)
-            ctx.addArc(center: CGPoint(x: headCenter.x, y: headCenter.y + headRadius * 0.10), radius: headRadius * 0.92, startAngle: 0.16 * .pi, endAngle: 0.84 * .pi, clockwise: false)
-            ctx.strokePath()
-
-            ctx.setStrokeColor(NSColor(calibratedRed: 0.54, green: 0.34, blue: 0.16, alpha: 1.0).cgColor)
-            ctx.setLineWidth(max(2.8, headRadius * 0.15))
-            ctx.setLineCap(.round)
-            for sign in [-1.0, 1.0] as [CGFloat] {
-                let start = CGPoint(x: headCenter.x + sign * headRadius * 0.42, y: topY)
-                let tip = CGPoint(x: headCenter.x + sign * headRadius * 1.08, y: topY + headRadius * 1.02)
-                ctx.move(to: start)
-                ctx.addQuadCurve(to: tip, control: CGPoint(x: headCenter.x + sign * headRadius * 0.85, y: topY + headRadius * 0.38))
-                ctx.move(to: CGPoint(x: headCenter.x + sign * headRadius * 0.72, y: topY + headRadius * 0.50))
-                ctx.addLine(to: CGPoint(x: headCenter.x + sign * headRadius * 0.54, y: topY + headRadius * 0.94))
-                ctx.move(to: CGPoint(x: headCenter.x + sign * headRadius * 0.86, y: topY + headRadius * 0.66))
-                ctx.addLine(to: CGPoint(x: headCenter.x + sign * headRadius * 1.24, y: topY + headRadius * 0.70))
+            for pass in 0..<2 {
+                ctx.setStrokeColor(pass == 0 ? ink : HolidayPalette.redNS.cgColor)
+                ctx.setLineWidth(pass == 0 ? 6.0 : 3.2)
+                ctx.addArc(center: CGPoint(x: headCenter.x, y: headCenter.y + headRadius * 0.12), radius: headRadius * 0.92, startAngle: 0.16 * .pi, endAngle: 0.84 * .pi, clockwise: false)
+                ctx.strokePath()
             }
-            ctx.strokePath()
 
-            // Золотые бубенчики на ободке
-            ctx.setFillColor(NSColor(calibratedRed: 1.0, green: 0.84, blue: 0.24, alpha: 1.0).cgColor)
-            ctx.fillEllipse(in: CGRect(x: headCenter.x - headRadius * 0.42 - 3.5, y: topY - 3, width: 7, height: 7))
-            ctx.fillEllipse(in: CGRect(x: headCenter.x + headRadius * 0.42 - 3.5, y: topY - 3, width: 7, height: 7))
+            for pass in 0..<2 {
+                ctx.setStrokeColor(pass == 0 ? ink : NSColor(calibratedRed: 142/255, green: 88/255, blue: 46/255, alpha: 1).cgColor)
+                ctx.setLineWidth(pass == 0 ? max(5.4, headRadius * 0.24) : max(3.0, headRadius * 0.14))
+                for sign in [-1.0, 1.0] as [CGFloat] {
+                    ctx.move(to: CGPoint(x: headCenter.x + sign * headRadius * 0.42, y: topY))
+                    ctx.addLine(to: CGPoint(x: headCenter.x + sign * headRadius * 1.06, y: topY + headRadius * 1.00))
+                    ctx.move(to: CGPoint(x: headCenter.x + sign * headRadius * 0.72, y: topY + headRadius * 0.50))
+                    ctx.addLine(to: CGPoint(x: headCenter.x + sign * headRadius * 0.54, y: topY + headRadius * 0.92))
+                    ctx.move(to: CGPoint(x: headCenter.x + sign * headRadius * 0.84, y: topY + headRadius * 0.64))
+                    ctx.addLine(to: CGPoint(x: headCenter.x + sign * headRadius * 1.22, y: topY + headRadius * 0.68))
+                }
+                ctx.strokePath()
+            }
+
+            for sign in [-1.0, 1.0] as [CGFloat] {
+                let bRect = CGRect(x: headCenter.x + sign * headRadius * 0.42 - 4, y: topY - 3.5, width: 8, height: 8)
+                ctx.setFillColor(HolidayPalette.goldNS.cgColor)
+                ctx.fillEllipse(in: bRect)
+                ctx.setStrokeColor(ink)
+                ctx.setLineWidth(1.6)
+                ctx.strokeEllipse(in: bRect)
+            }
 
         case .none:
             break
         }
 
+        ctx.restoreGState()
+    }
+
+    private func drawDraggedPropIfNeeded(in ctx: CGContext) {
+        guard let prop = engine.draggedProp,
+              let pt = engine.draggedPropViewPoint
+        else { return }
+
+        ctx.saveGState()
+        let badgeSize: CGFloat = 58
+        let rect = CGRect(x: pt.x - badgeSize * 0.5, y: pt.y - badgeSize * 0.5, width: badgeSize, height: badgeSize)
+
+        // Плоская мультяшная бумажная карточка-наклейка под перетаскиваемой вещью
+        let shadowRect = rect.offsetBy(dx: 2, dy: -3)
+        ctx.addPath(CGPath(roundedRect: shadowRect, cornerWidth: 14, cornerHeight: 14, transform: nil))
+        ctx.setFillColor(HolidayPalette.inkNS.withAlphaComponent(0.28).cgColor)
+        ctx.fillPath()
+
+        let bgPath = CGPath(roundedRect: rect, cornerWidth: 14, cornerHeight: 14, transform: nil)
+        ctx.addPath(bgPath)
+        ctx.setFillColor(HolidayPalette.paperNS.cgColor)
+        ctx.fillPath()
+
+        ctx.addPath(bgPath)
+        ctx.setStrokeColor(engine.dropTargetSnowmanID != nil ? HolidayPalette.greenNS.cgColor : HolidayPalette.inkNS.cgColor)
+        ctx.setLineWidth(2.4)
+        ctx.strokePath()
+
+        Holiday2DArtwork.drawProp(prop, in: ctx, rect: rect.insetBy(dx: 5, dy: 8))
         ctx.restoreGState()
     }
 

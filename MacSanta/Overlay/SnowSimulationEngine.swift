@@ -29,10 +29,13 @@ final class SnowSimulationEngine {
     private var santaCountdown: CGFloat = 14 // Первый приветственный пролёт через 14 сек после старта!
     private var dockCheckAccumulator: CGFloat = 0
 
-    // Интерактивное состояние мыши
+    // Интерактивное состояние мыши и перетаскивания вещей из лотка
     var activeDragSnowballID: UUID?
     private var lastDragPoint: CGPoint = .zero
     var hoveredSnowdriftPoint: CGPoint?
+    var draggedProp: SnowmanPropItem?
+    var draggedPropViewPoint: CGPoint?
+    var dropTargetSnowmanID: UUID?
 
     // Коллбэки для внешних плавающих окон (подарки и мастерская снеговика)
     var onGiftOpened: ((CGPoint) -> Void)?
@@ -644,6 +647,54 @@ final class SnowSimulationEngine {
         }
         spawnSnowBurst(at: CGPoint(x: sm.x, y: sm.baseY + sm.totalHeight * 0.5), count: 32)
         onNeedsDisplay?()
+    }
+
+    // MARK: - Перетаскивание 2D-вещей из лотка прямо на любого снеговика
+
+    func updateDraggedProp(_ prop: SnowmanPropItem?, globalScreenPoint: CGPoint) {
+        guard let prop else {
+            draggedProp = nil
+            draggedPropViewPoint = nil
+            dropTargetSnowmanID = nil
+            onNeedsDisplay?()
+            return
+        }
+        let screenOrigin = (NSScreen.screens.first ?? NSScreen.main)?.frame.origin ?? .zero
+        let localPoint = CGPoint(x: globalScreenPoint.x - screenOrigin.x, y: globalScreenPoint.y - screenOrigin.y)
+        draggedProp = prop
+        draggedPropViewPoint = localPoint
+        dropTargetSnowmanID = snowmen.last(where: { $0.boundingRect.insetBy(dx: -24, dy: -24).contains(localPoint) })?.id
+        onNeedsDisplay?()
+    }
+
+    @discardableResult
+    func finishDraggingProp(_ prop: SnowmanPropItem, atGlobalScreenPoint globalScreenPoint: CGPoint) -> Bool {
+        let screenOrigin = (NSScreen.screens.first ?? NSScreen.main)?.frame.origin ?? .zero
+        let localPoint = CGPoint(x: globalScreenPoint.x - screenOrigin.x, y: globalScreenPoint.y - screenOrigin.y)
+
+        let targetID = snowmen.last(where: { $0.boundingRect.insetBy(dx: -28, dy: -28).contains(localPoint) })?.id
+        draggedProp = nil
+        draggedPropViewPoint = nil
+        dropTargetSnowmanID = nil
+
+        if let targetID {
+            applyProp(prop, to: targetID)
+            return true
+        }
+        onNeedsDisplay?()
+        return false
+    }
+
+    func applyProp(_ prop: SnowmanPropItem, to snowmanID: UUID) {
+        updateDecorations(for: snowmanID) { dec in
+            switch prop {
+            case .hat(let style): dec.hat = style
+            case .scarf(let style): dec.scarf = style
+            case .nose(let style): dec.nose = style
+            case .face(let style): dec.face = style
+            case .arms(let style): dec.arms = style
+            }
+        }
     }
 
     // MARK: - Интерактивность: Hit-Testing для прозрачного клика сквозь окно
